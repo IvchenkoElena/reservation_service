@@ -1,14 +1,12 @@
 package com.example.reservationsystem;
 
 import jakarta.persistence.EntityNotFoundException;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @Service
 public class ReservationService {
@@ -37,11 +35,11 @@ public class ReservationService {
 
     public Reservation createReservation(
             Reservation reservationToCreate) {
-        if (reservationToCreate.id() != null) {
-            throw new IllegalArgumentException("Id should be empty");
-        }
         if (reservationToCreate.status() != null) {
             throw new IllegalArgumentException("Status should be empty");
+        }
+        if (!reservationToCreate.endDate().isAfter(reservationToCreate.startDate())) {
+            throw new IllegalArgumentException("Start date should be earlier than end date");
         }
         var entityToSave = new ReservationEntity(
                 null,
@@ -55,17 +53,16 @@ public class ReservationService {
         return toReservation(savedEntity);
     }
 
-    public @Nullable Reservation updateReservation(
+    public Reservation updateReservation(
             Long id, Reservation reservationToUpdate) {
-        if (!repository.existsById(id)) {
-            throw new EntityNotFoundException(
-                    "Reservation not found by id = " + id);
-        }
         var reservationEntity = repository.findById(id).orElseThrow(
                 () -> new EntityNotFoundException(
                 "Reservation not found by id = " + id));
         if (reservationEntity.getStatus() != ReservationStatus.PENDING) {
             throw new IllegalStateException("Cannot modify reservation: status = " + reservationEntity.getStatus());
+        }
+        if (!reservationEntity.getEndDate().isAfter(reservationEntity.getStartDate())) {
+            throw new IllegalArgumentException("Start date should be earlier than end date");
         }
         reservationEntity.setUserId(reservationToUpdate.userId());
         reservationEntity.setRoomId(reservationToUpdate.roomId());
@@ -79,15 +76,23 @@ public class ReservationService {
     @Transactional
     public void cancelReservation(Long id) {
         var reservation = repository.findById(id).orElseThrow(
-                () -> new NoSuchElementException(
+                () -> new EntityNotFoundException(
                         "Reservation not found by id = " + id));
+        if (reservation.getStatus() == ReservationStatus.APPROVED) {
+            throw new IllegalStateException(
+                    "Cannot cancel reservation: status = " + reservation.getStatus());
+        }
+        if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot cancel reservation: status = " + reservation.getStatus());
+        }
         repository.setStatus(id, ReservationStatus.CANCELLED);
         log.info("Successfully cancelled reservation with id = " + id);
     }
 
-    public @Nullable Reservation approveReservation(Long id) {
+    public Reservation approveReservation(Long id) {
         var reservation = repository.findById(id).orElseThrow(
-                () -> new NoSuchElementException(
+                () -> new EntityNotFoundException(
                         "Reservation not found by id = " + id));
         if (reservation.getStatus() != ReservationStatus.PENDING) {
             throw new IllegalStateException("Cannot approve reservation: status = " + reservation.getStatus());
