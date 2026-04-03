@@ -1,4 +1,4 @@
-package com.example.reservationsystem;
+package com.example.reservationsystem.web;
 
 import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;

@@ -1,4 +1,4 @@
-package com.example.reservationsystem;
+package com.example.reservationsystem.reservation;
 
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -31,9 +31,21 @@ public class ResevationController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Reservation>> getAllReservations() {
+    public ResponseEntity<List<Reservation>> getAllReservations(
+            @RequestParam(name = "roomId", required = false) Long roomId,
+            @RequestParam(name = "userId", required = false) Long userId,
+            @RequestParam(name = "pageSize", required = false) Integer pageSize,
+            @RequestParam(name = "pageNumber", required = false) Integer pageNumber
+    ) {
         log.info("Called getAllReservations");
-        return ResponseEntity.ok(reservationService.getAllReservations());
+        var filter = new ReservationSearchFilter(
+                roomId,
+                userId,
+                pageSize,
+                pageNumber
+        );
+        return ResponseEntity.ok(
+                reservationService.searchAllByFilter(filter));
     }
 
     @PostMapping

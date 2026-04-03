@@ -1,4 +1,4 @@
-package com.example.reservationsystem;
+package com.example.reservationsystem.reservation;
 
 public enum ReservationStatus {
     PENDING,

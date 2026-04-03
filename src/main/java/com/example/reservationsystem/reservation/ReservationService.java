@@ -1,11 +1,14 @@
-package com.example.reservationsystem;
+package com.example.reservationsystem.reservation;
 
+import com.example.reservationsystem.reservation.availability.ReservationAvailabilityService;
 import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -13,9 +16,13 @@ public class ReservationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
     private final ReservationRepository repository;
+    private final ReservationMapper mapper;
+    private final ReservationAvailabilityService availabilityService;
 
-    public ReservationService(ReservationRepository repository) {
+    public ReservationService(ReservationRepository repository, ReservationMapper mapper, ReservationAvailabilityService availabilityService) {
         this.repository = repository;
+        this.mapper = mapper;
+        this.availabilityService = availabilityService;
     }
 
     public Reservation getReservationById(Long id) {
@@ -23,13 +30,28 @@ public class ReservationService {
                 .orElseThrow(() ->
                         new EntityNotFoundException(
                                 "Reservation not found by id = " + id));
-        return toReservation(entity);
+        return mapper.toReservation(entity);
     }
 
-    public List<Reservation> getAllReservations() {
-        List<ReservationEntity> allEntities = repository.findAll();
+    public List<Reservation> searchAllByFilter(
+            ReservationSearchFilter filter
+    ) {
+        int pageSize = filter.pageSize() != null
+                ? filter.pageSize() : 10;
+        int pageNumber = filter.pageNumber() != null
+                ? filter.pageNumber() : 0;
+
+        var pageable = Pageable
+                .ofSize(pageSize)
+                .withPage(pageNumber);
+
+        List<ReservationEntity> allEntities = repository.searchAllByFilter(
+                filter.roomId(),
+                filter.userId(),
+                pageable
+        );
         return allEntities.stream()
-                .map(this::toReservation).toList();
+                .map(mapper::toReservation).toList();
     }
 
 
@@ -41,16 +63,11 @@ public class ReservationService {
         if (!reservationToCreate.endDate().isAfter(reservationToCreate.startDate())) {
             throw new IllegalArgumentException("Start date should be earlier than end date");
         }
-        var entityToSave = new ReservationEntity(
-                null,
-                reservationToCreate.userId(),
-                reservationToCreate.roomId(),
-                reservationToCreate.startDate(),
-                reservationToCreate.endDate(),
-                ReservationStatus.PENDING
-        );
+        var entityToSave = mapper.toEntity(reservationToCreate);
+        entityToSave.setStatus(ReservationStatus.PENDING);
+
         var savedEntity = repository.save(entityToSave);
-        return toReservation(savedEntity);
+        return mapper.toReservation(savedEntity);
     }
 
     public Reservation updateReservation(
@@ -64,13 +81,13 @@ public class ReservationService {
         if (!reservationEntity.getEndDate().isAfter(reservationEntity.getStartDate())) {
             throw new IllegalArgumentException("Start date should be earlier than end date");
         }
-        reservationEntity.setUserId(reservationToUpdate.userId());
-        reservationEntity.setRoomId(reservationToUpdate.roomId());
-        reservationEntity.setStartDate(reservationToUpdate.startDate());
-        reservationEntity.setEndDate(reservationToUpdate.endDate());
+        var reservationToSave = mapper.toEntity(reservationToUpdate);
+        reservationToSave.setId(id);
+        reservationToSave.setStatus(ReservationStatus.PENDING);
 
-        repository.save(reservationEntity);
-        return toReservation(reservationEntity);
+        var updatedEntity = repository.save(reservationToSave);
+
+        return mapper.toReservation(reservationEntity);
     }
 
     @Transactional
@@ -97,33 +114,16 @@ public class ReservationService {
         if (reservation.getStatus() != ReservationStatus.PENDING) {
             throw new IllegalStateException("Cannot approve reservation: status = " + reservation.getStatus());
         }
-        var isConflict = isReservationConflict(reservation);
-        if (isConflict) {
+        var isAvailableToApprove = availabilityService.isReservationAvailable(
+                reservation.getRoomId(),
+                reservation.getStartDate(),
+                reservation.getEndDate()
+        );
+        if (!isAvailableToApprove) {
             throw new IllegalStateException("Cannot approve reservation because of conflict");
         }
         reservation.setStatus(ReservationStatus.APPROVED);
         repository.save(reservation);
-        return toReservation(reservation);
-    }
-
-    private boolean isReservationConflict(ReservationEntity reservation) {
-        return repository.findAll().stream()
-                .filter(r -> !r.getId().equals(reservation.getId()))
-                .filter(r -> r.getRoomId().equals(reservation.getRoomId()))
-                .filter(r -> r.getStatus().equals(ReservationStatus.APPROVED))
-                .anyMatch(r ->
-                        r.getStartDate().isBefore(reservation.getEndDate())
-                                && reservation.getStartDate().isBefore(r.getEndDate()));
-
-    }
-    private Reservation toReservation(ReservationEntity entity) {
-        return new Reservation(
-                entity.getId(),
-                entity.getUserId(),
-                entity.getRoomId(),
-                entity.getStartDate(),
-                entity.getEndDate(),
-                entity.getStatus()
-        );
+        return mapper.toReservation(reservation);
     }
 }
